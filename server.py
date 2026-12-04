@@ -12,6 +12,7 @@ from contextlib import suppress
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import List, Literal, Optional
+from urllib.parse import urlsplit
 
 import bcrypt
 import jwt
@@ -320,13 +321,32 @@ async def seed_admin():
 app = FastAPI(title="AURA API")
 api_router = APIRouter(prefix="/api")
 
-origins = [
-    FRONTEND_URL,
-    "http://localhost:3000",
-    "http://localhost:3001",
-    "http://localhost:3002",
-    "http://localhost:8001",
+def _extract_origin(url: str) -> str:
+    parsed = urlsplit(url.strip())
+    if parsed.scheme and parsed.netloc:
+        return f"{parsed.scheme}://{parsed.netloc}"
+    return url.strip().rstrip("/")
+
+
+extra_cors_origins = [
+    _extract_origin(item)
+    for item in os.environ.get("CORS_ORIGINS", "").split(",")
+    if item.strip()
 ]
+
+origins = list(
+    dict.fromkeys(
+        [
+            _extract_origin(FRONTEND_URL),
+            "https://tharak-123.github.io",
+            "http://localhost:3000",
+            "http://localhost:3001",
+            "http://localhost:3002",
+            "http://localhost:8001",
+            *extra_cors_origins,
+        ]
+    )
+)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
