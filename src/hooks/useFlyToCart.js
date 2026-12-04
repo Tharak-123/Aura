@@ -14,7 +14,7 @@ export function prefersReducedMotion() {
 }
 
 /**
- * Triggers a 300ms bounce/scale CSS animation on the cart icon element,
+ * Triggers a weighted 300ms scale pulse on the cart icon and its badge element,
  * safely restarting the animation if rapid items land consecutively.
  */
 export function triggerCartBounce(
@@ -24,22 +24,63 @@ export function triggerCartBounce(
 ) {
   if (!targetElement || prefersReducedMotion()) return;
 
-  const existingTimer = bounceTimers.get(targetElement);
-  if (existingTimer) {
-    clearTimeout(existingTimer);
+  const pulseElement = (el, className) => {
+    if (!el) return;
+    const existingTimer = bounceTimers.get(el);
+    if (existingTimer) {
+      clearTimeout(existingTimer);
+    }
+
+    el.classList.remove(className);
+    // Force reflow so consecutive landings restart the keyframe animation.
+    void el.offsetWidth;
+    el.classList.add(className);
+
+    const timer = setTimeout(() => {
+      el.classList.remove(className);
+      bounceTimers.delete(el);
+    }, bounceDuration);
+
+    bounceTimers.set(el, timer);
+  };
+
+  pulseElement(targetElement, bounceClassName);
+
+  const badge =
+    targetElement.parentElement?.querySelector?.(".bag-count, .mobile-tab-badge") ||
+    targetElement.querySelector?.(".bag-count, .mobile-tab-badge");
+  if (badge) {
+    pulseElement(badge, "bag-badge-pulse");
+  }
+}
+
+/**
+ * Resolves the active visible bag icon (mobile bottom tab bar on mobile,
+ * header bag icon on desktop).
+ */
+function resolveTargetElement(cartIconRef, mobileCartIconRef) {
+  const isMobileViewport =
+    typeof window !== "undefined" && window.innerWidth <= 768;
+
+  const isVisible = (el) => {
+    if (!el || typeof el.getBoundingClientRect !== "function") return false;
+    const rect = el.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0;
+  };
+
+  if (isMobileViewport && isVisible(mobileCartIconRef?.current)) {
+    return mobileCartIconRef.current;
   }
 
-  targetElement.classList.remove(bounceClassName);
-  // Force reflow so consecutive landings restart the keyframe animation.
-  void targetElement.offsetWidth;
-  targetElement.classList.add(bounceClassName);
+  if (isVisible(cartIconRef?.current)) {
+    return cartIconRef.current;
+  }
 
-  const timer = setTimeout(() => {
-    targetElement.classList.remove(bounceClassName);
-    bounceTimers.delete(targetElement);
-  }, bounceDuration);
+  if (isVisible(mobileCartIconRef?.current)) {
+    return mobileCartIconRef.current;
+  }
 
-  bounceTimers.set(targetElement, timer);
+  return cartIconRef?.current || mobileCartIconRef?.current || null;
 }
 
 /**
@@ -53,7 +94,7 @@ export function flyToCart({
   sourceElement,
   targetElement,
   onFinish,
-  duration = 700,
+  duration = 650,
   cloneClassName = "fly-to-cart-clone",
   bounceClassName = "cart-bounce",
 } = {}) {
@@ -139,11 +180,11 @@ export function flyToCart({
           transform: "translate3d(0, -25px, 0) scale(0.55)",
           opacity: 0.95,
           offset: 0.25,
-          easing: "cubic-bezier(0.42, 0, 0.58, 1)",
+          easing: "cubic-bezier(0.32, 0.72, 0, 1)",
         },
         {
-          opacity: 0.8,
-          offset: 0.8,
+          opacity: 0.85,
+          offset: 0.78,
         },
         {
           transform: `translate3d(${deltaX}px, ${deltaY}px, 0) scale(0.15)`,
@@ -189,18 +230,19 @@ export function flyToCart({
 }
 
 /**
- * Reusable React hook providing a ref for the header cart icon and a
- * `triggerFlyToCart(sourceElement, onLand)` callback for any product card or PDP.
+ * Reusable React hook providing refs for both desktop header and mobile bottom
+ * tab bar cart icons, plus `triggerFlyToCart(sourceElement, onLand)`.
  */
 export function useFlyToCart(options = {}) {
   const { duration, cloneClassName, bounceClassName } = options;
   const cartIconRef = useRef(null);
+  const mobileCartIconRef = useRef(null);
 
   const triggerFlyToCart = useCallback(
     (sourceElement, onLand) =>
       flyToCart({
         sourceElement,
-        targetElement: cartIconRef.current,
+        targetElement: resolveTargetElement(cartIconRef, mobileCartIconRef),
         onFinish: onLand,
         duration,
         cloneClassName,
@@ -211,6 +253,7 @@ export function useFlyToCart(options = {}) {
 
   return {
     cartIconRef,
+    mobileCartIconRef,
     triggerFlyToCart,
   };
 }
