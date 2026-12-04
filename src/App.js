@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { load as loadCashfree } from "@cashfreepayments/cashfree-js";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -10,7 +11,12 @@ import {
   X,
 } from "lucide-react";
 import { HashRouter, Route, Routes } from "react-router-dom";
+import { useFlyToCart } from "@/hooks/useFlyToCart";
 import "@/App.css";
+
+const API_BASE_URL = (
+  process.env.REACT_APP_API_URL || "http://localhost:8000"
+).replace(/\/+$/, "");
 
 const products = [
   {
@@ -179,6 +185,12 @@ const navigation = [
   { label: "Sale", filter: "Sale" },
 ];
 
+const paymentModes = [
+  { value: "cod", label: "Cash on delivery (COD)" },
+  { value: "upi", label: "UPI" },
+  { value: "card", label: "Credit/debit card" },
+];
+
 const price = (amount) =>
   new Intl.NumberFormat("en-IN", {
     style: "currency",
@@ -197,6 +209,10 @@ function Storefront() {
   const [favorites, setFavorites] = useState([]);
   const [subscribed, setSubscribed] = useState(false);
   const [checkoutMessage, setCheckoutMessage] = useState("");
+  const [paymentMode, setPaymentMode] = useState("cod");
+  const [isCheckingOut, setIsCheckingOut] = useState(false);
+  const [paymentReturnMessage, setPaymentReturnMessage] = useState("");
+  const { cartIconRef, triggerFlyToCart } = useFlyToCart();
 
   const filteredProducts = products.filter((product) => {
     const matchesFilter =
@@ -215,6 +231,43 @@ function Storefront() {
     (total, item) => total + item.price * item.quantity,
     0,
   );
+  const cartShipping = cartTotal >= 2000 ? 0 : 79;
+  const checkoutTotal = cartTotal + cartShipping;
+
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const orderNo = url.searchParams.get("cashfree_order_id");
+    if (!orderNo) return;
+
+    url.searchParams.delete("cashfree_order_id");
+    window.history.replaceState({}, "", url.toString());
+    setPaymentReturnMessage("Verifying your payment...");
+
+    fetch(
+      `${API_BASE_URL}/api/payments/cashfree/orders/${encodeURIComponent(orderNo)}`,
+    )
+      .then(async (response) => {
+        const result = await response.json();
+        if (!response.ok) {
+          throw new Error(result.detail || "Could not verify payment status.");
+        }
+        if (result.status === "PAID") {
+          setCart([]);
+          setPaymentReturnMessage(`Payment received. Order ${result.order_no}.`);
+        } else {
+          setPaymentReturnMessage(
+            `Payment for order ${result.order_no} is not confirmed yet. If your account was charged, please contact AURA support.`,
+          );
+        }
+      })
+      .catch((error) => {
+        setPaymentReturnMessage(
+          error instanceof Error
+            ? error.message
+            : "Could not verify payment status.",
+        );
+      });
+  }, []);
 
   const showProducts = (filter) => {
     setActiveFilter(filter);
@@ -240,6 +293,14 @@ function Storefront() {
     setCheckoutMessage("");
   };
 
+  const handleAddToCart = (product, event) => {
+    const productImage = event?.currentTarget
+      ?.closest(".product-image-wrap")
+      ?.querySelector(".product-image");
+
+    triggerFlyToCart(productImage, () => addToCart(product));
+  };
+
   const toggleFavorite = (productId) => {
     setFavorites((currentFavorites) =>
       currentFavorites.includes(productId)
@@ -254,6 +315,68 @@ function Storefront() {
     );
   };
 
+  const handleCheckout = async (event) => {
+    event.preventDefault();
+    setIsCheckingOut(true);
+    setCheckoutMessage("");
+    const formData = new FormData(event.currentTarget);
+    const address = {
+      full_name: formData.get("full_name"),
+      phone: formData.get("phone"),
+      line1: formData.get("line1"),
+      city: formData.get("city"),
+      state: formData.get("state"),
+      pincode: formData.get("pincode"),
+    };
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/payments/cashfree/orders`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          items: cart.map((item) => ({
+            product_id: item.id,
+            qty: item.quantity,
+          })),
+          address,
+          email: formData.get("email"),
+          payment_method: paymentMode,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.detail || "Could not create your order.");
+      }
+
+      if (paymentMode === "cod") {
+        setCart([]);
+        setCartOpen(false);
+        setPaymentReturnMessage(
+          `Order ${result.order_no} placed. Payment is due on delivery.`,
+        );
+        return;
+      }
+
+      const cashfree = await loadCashfree({ mode: result.environment });
+      if (!cashfree) {
+        throw new Error("Cashfree checkout could not be loaded.");
+      }
+      const checkoutResult = await cashfree.checkout({
+        paymentSessionId: result.payment_session_id,
+        redirectTarget: "_self",
+      });
+      if (checkoutResult?.error) {
+        throw new Error("Cashfree checkout could not be opened. Please try again.");
+      }
+    } catch (error) {
+      setCheckoutMessage(
+        error instanceof Error ? error.message : "Could not start checkout.",
+      );
+    } finally {
+      setIsCheckingOut(false);
+    }
+  };
+
   return (
     <div className="storefront" id="top">
       <div className="announcement">
@@ -262,6 +385,11 @@ function Storefront() {
           Find your next favourite <ArrowRight size={13} aria-hidden="true" />
         </a>
       </div>
+      {paymentReturnMessage && (
+        <div className="payment-return" role="status">
+          {paymentReturnMessage}
+        </div>
+      )}
 
       <header className="site-header">
         <button
@@ -311,7 +439,9 @@ function Storefront() {
             aria-label={`Shopping bag, ${cartCount} items`}
             onClick={() => setCartOpen(true)}
           >
-            <ShoppingBag size={20} />
+            <span className="bag-icon" ref={cartIconRef} aria-hidden="true">
+              <ShoppingBag size={20} />
+            </span>
             <span className="bag-count">{cartCount}</span>
           </button>
         </div>
@@ -510,7 +640,7 @@ function Storefront() {
                     <button
                       className="quick-add"
                       type="button"
-                      onClick={() => addToCart(product)}
+                      onClick={(event) => handleAddToCart(product, event)}
                     >
                       Add to bag <span>+</span>
                     </button>
@@ -711,19 +841,115 @@ function Storefront() {
                 </div>
                 <div className="cart-summary">
                   <div><span>Subtotal</span><strong>{price(cartTotal)}</strong></div>
-                  <p>Shipping is calculated at checkout.</p>
-                  {checkoutMessage && (
-                    <p className="checkout-message" role="status">{checkoutMessage}</p>
-                  )}
-                  <button
-                    className="button button-dark checkout-button"
-                    type="button"
-                    onClick={() =>
-                      setCheckoutMessage("Demo checkout only — no payment was taken.")
-                    }
-                  >
-                    Continue to checkout <ArrowRight size={16} />
-                  </button>
+                  <div>
+                    <span>Shipping</span>
+                    <strong>{cartShipping === 0 ? "Free" : price(cartShipping)}</strong>
+                  </div>
+                  <div className="cart-total">
+                    <span>Total</span>
+                    <strong>{price(checkoutTotal)}</strong>
+                  </div>
+                  <p>Free shipping on orders over ₹1,999.</p>
+                  <fieldset className="payment-methods">
+                    <legend>Payment method</legend>
+                    {paymentModes.map((mode) => (
+                      <label
+                        className={`payment-option${paymentMode === mode.value ? " is-selected" : ""}`}
+                        key={mode.value}
+                      >
+                        <input
+                          type="radio"
+                          name="paymentMode"
+                          value={mode.value}
+                          checked={paymentMode === mode.value}
+                          onChange={() => {
+                            setPaymentMode(mode.value);
+                            setCheckoutMessage("");
+                          }}
+                        />
+                        {mode.label}
+                      </label>
+                    ))}
+                  </fieldset>
+                  <form className="checkout-form" onSubmit={handleCheckout}>
+                    <div className="checkout-fields">
+                      <label>
+                        Full name
+                        <input
+                          autoComplete="name"
+                          maxLength={60}
+                          minLength={2}
+                          name="full_name"
+                          required
+                        />
+                      </label>
+                      <label>
+                        Email
+                        <input
+                          autoComplete="email"
+                          name="email"
+                          required
+                          type="email"
+                        />
+                      </label>
+                      <label>
+                        Phone
+                        <input
+                          autoComplete="tel"
+                          inputMode="tel"
+                          maxLength={15}
+                          minLength={10}
+                          name="phone"
+                          required
+                          type="tel"
+                        />
+                      </label>
+                      <label>
+                        Delivery address
+                        <input
+                          autoComplete="street-address"
+                          minLength={5}
+                          name="line1"
+                          required
+                        />
+                      </label>
+                      <div className="checkout-field-row">
+                        <label>
+                          City
+                          <input autoComplete="address-level2" name="city" required />
+                        </label>
+                        <label>
+                          State
+                          <input autoComplete="address-level1" name="state" required />
+                        </label>
+                        <label>
+                          PIN code
+                          <input
+                            autoComplete="postal-code"
+                            inputMode="numeric"
+                            maxLength={10}
+                            minLength={5}
+                            name="pincode"
+                            required
+                          />
+                        </label>
+                      </div>
+                    </div>
+                    {checkoutMessage && (
+                      <p className="checkout-message" role="alert">{checkoutMessage}</p>
+                    )}
+                    <button
+                      className="button button-dark checkout-button"
+                      disabled={isCheckingOut}
+                      type="submit"
+                    >
+                      {isCheckingOut ? "Starting secure checkout..." : "Continue to checkout"}
+                      {!isCheckingOut && <ArrowRight size={16} />}
+                    </button>
+                    <p className="secure-payment-note">
+                      Online payments are securely processed by Cashfree.
+                    </p>
+                  </form>
                 </div>
               </>
             )}

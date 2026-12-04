@@ -1,15 +1,21 @@
 import asyncio
+import base64
+import hashlib
+import hmac
+import json
 import logging
 import os
 import re
 import secrets
+import uuid
 from contextlib import suppress
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 import bcrypt
 import jwt
+import requests
 from bson import ObjectId
 from bson.errors import InvalidId
 from dotenv import load_dotenv
@@ -28,10 +34,26 @@ db = client[os.environ["DB_NAME"]]
 
 JWT_SECRET = os.environ["JWT_SECRET"]
 JWT_ALGO = "HS256"
-FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:3000")
+FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:3000").rstrip("/")
 COUPONS = {"AURA10": 0.10}
 FREE_SHIP_THRESHOLD = 999
 SHIPPING_FEE = 79
+STOREFRONT_FREE_SHIP_THRESHOLD = 2000
+CASHFREE_API_VERSION = "2026-01-01"
+CASHFREE_STORE_PRODUCTS = {
+    1: ("Everyday Heavyweight Tee", 899),
+    2: ("Soft Ribbed Tank", 749),
+    3: ("Textured Weekend Polo", 1499),
+    4: ("Relaxed Wide-Leg Trouser", 1799),
+    5: ("City Utility Overshirt", 2299),
+    6: ("The Daily Carry Tote", 999),
+    7: ("Draped Cotton Shirt", 1599),
+    8: ("Everyday Canvas Cap", 699),
+    9: ("Easy Pace Jogger", 1599),
+    10: ("Weekend Drawstring Short", 999),
+    11: ("Cloud Soft Hoodie", 1899),
+    12: ("Sunday Knit Sweater", 1999),
+}
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 logger = logging.getLogger("aura")
@@ -161,6 +183,18 @@ class AddressIn(BaseModel):
     pincode: str = Field(min_length=5, max_length=10)
 
 
+class CashfreeCartItemIn(BaseModel):
+    product_id: int = Field(ge=1, le=12)
+    qty: int = Field(1, ge=1, le=10)
+
+
+class CashfreeCheckoutIn(BaseModel):
+    items: List[CashfreeCartItemIn] = Field(min_length=1, max_length=12)
+    address: AddressIn
+    email: EmailStr
+    payment_method: Literal["cod", "upi", "card"]
+
+
 class OrderIn(BaseModel):
     items: List[CartItemIn]
     address: AddressIn
@@ -286,7 +320,12 @@ async def seed_admin():
 app = FastAPI(title="AURA API")
 api_router = APIRouter(prefix="/api")
 
-origins = [FRONTEND_URL, "http://localhost:3000", "http://localhost:8001"]
+origins = [
+    FRONTEND_URL,
+    "http://localhost:3000",
+    "http://localhost:3001",
+    "http://localhost:8001",
+]
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
@@ -475,6 +514,297 @@ async def toggle_wishlist(input: WishToggleIn, user: dict = Depends(get_current_
     ids = [i for i in ids if i != pid] if pid in ids else ids + [pid]
     await db.wishlist.update_one({"user_id": user["_id"]}, {"$set": {"product_ids": ids}}, upsert=True)
     return {"ids": [str(i) for i in ids]}
+
+
+def cashfree_config():
+    environment = os.environ.get("CASHFREE_ENV", "sandbox").strip().lower()
+    app_id = os.environ.get("CASHFREE_APP_ID", "").strip()
+    secret_key = os.environ.get("CASHFREE_SECRET_KEY", "").strip()
+    if environment not in {"sandbox", "production"} or not app_id or not secret_key:
+        raise HTTPException(
+            status_code=503,
+            detail="Cashfree is not configured. Set its environment and API credentials on the backend.",
+        )
+    base_url = (
+        "https://api.cashfree.com/pg"
+        if environment == "production"
+        else "https://sandbox.cashfree.com/pg"
+    )
+    return environment, base_url, app_id, secret_key
+
+
+async def cashfree_request(method: str, path: str, payload: Optional[dict] = None) -> dict:
+    _, base_url, app_id, secret_key = cashfree_config()
+    headers = {
+        "x-client-id": app_id,
+        "x-client-secret": secret_key,
+        "x-api-version": CASHFREE_API_VERSION,
+        "accept": "application/json",
+        "content-type": "application/json",
+    }
+    if method.upper() == "POST":
+        headers["x-idempotency-key"] = str(uuid.uuid4())
+
+    try:
+        response = await asyncio.to_thread(
+            requests.request,
+            method,
+            f"{base_url}{path}",
+            json=payload,
+            headers=headers,
+            timeout=20,
+        )
+        response.raise_for_status()
+    except requests.RequestException as exc:
+        status_code = exc.response.status_code if exc.response is not None else "unavailable"
+        logger.error("Cashfree request failed with status %s", status_code)
+        raise HTTPException(
+            status_code=502,
+            detail="Cashfree could not process the payment request. Please try again.",
+        ) from exc
+
+    try:
+        result = response.json()
+    except ValueError as exc:
+        logger.error("Cashfree returned an invalid response")
+        raise HTTPException(
+            status_code=502,
+            detail="Cashfree returned an invalid response. Please try again.",
+        ) from exc
+    if not isinstance(result, dict):
+        raise HTTPException(status_code=502, detail="Cashfree returned an invalid response.")
+    return result
+
+
+def payment_amount_matches(provider_amount, expected_amount: int) -> bool:
+    try:
+        return round(float(provider_amount), 2) == round(float(expected_amount), 2)
+    except (TypeError, ValueError, OverflowError):
+        return False
+
+
+def verify_cashfree_webhook_signature(
+    raw_body: bytes,
+    timestamp: str,
+    signature: str,
+    secret_key: str,
+) -> bool:
+    signed_payload = timestamp.encode("utf-8") + raw_body
+    expected_signature = base64.b64encode(
+        hmac.new(secret_key.encode("utf-8"), signed_payload, hashlib.sha256).digest(),
+    ).decode("ascii")
+    return hmac.compare_digest(expected_signature, signature)
+
+
+@api_router.post("/payments/cashfree/orders")
+async def create_cashfree_order(input: CashfreeCheckoutIn):
+    line_items = []
+    subtotal = 0
+    for item in input.items:
+        product_details = CASHFREE_STORE_PRODUCTS.get(item.product_id)
+        if not product_details:
+            raise HTTPException(status_code=400, detail="Unknown product in cart")
+        name, unit_price = product_details
+        line_items.append({
+            "product_id": str(item.product_id),
+            "name": name,
+            "qty": item.qty,
+            "price": unit_price,
+        })
+        subtotal += unit_price * item.qty
+
+    phone = re.sub(r"\D", "", input.address.phone)
+    if not 10 <= len(phone) <= 15:
+        raise HTTPException(status_code=422, detail="Enter a valid phone number")
+
+    shipping = 0 if subtotal >= STOREFRONT_FREE_SHIP_THRESHOLD else SHIPPING_FEE
+    total = subtotal + shipping
+    order_no = f"AURA-{secrets.token_hex(8).upper()}"
+    order = {
+        "order_no": order_no,
+        "user_id": None,
+        "email": str(input.email),
+        "items": line_items,
+        "address": {
+            **input.address.model_dump(),
+            "phone": phone,
+        },
+        "payment_method": input.payment_method,
+        "subtotal": subtotal,
+        "discount": 0,
+        "coupon": None,
+        "shipping": shipping,
+        "total": total,
+        "status": "confirmed" if input.payment_method == "cod" else "pending_payment",
+        "payment_status": "cod_due" if input.payment_method == "cod" else "pending",
+        "created_at": now_utc(),
+        "eta_days": 7,
+    }
+
+    if input.payment_method == "cod":
+        await db.orders.insert_one(order)
+        return {
+            "order_no": order_no,
+            "status": "COD_PENDING",
+            "message": "Order placed. Payment is due on delivery.",
+        }
+
+    environment, _, _, _ = cashfree_config()
+    payment_methods = "upi" if input.payment_method == "upi" else "cc,dc"
+    payload = {
+        "order_id": order_no,
+        "order_amount": total,
+        "order_currency": "INR",
+        "customer_details": {
+            "customer_id": f"aura-{order_no.lower()}",
+            "customer_name": input.address.full_name,
+            "customer_email": str(input.email),
+            "customer_phone": phone,
+        },
+        "order_meta": {
+            "return_url": f"{FRONTEND_URL.rstrip('/')}/?cashfree_order_id={{order_id}}",
+            "payment_methods": payment_methods,
+        },
+        "order_note": f"AURA fashion order {order_no}",
+    }
+
+    await db.orders.insert_one(order)
+    try:
+        provider_order = await cashfree_request("POST", "/orders", payload)
+    except HTTPException:
+        await db.orders.update_one(
+            {"order_no": order_no},
+            {"$set": {"status": "payment_setup_failed"}},
+        )
+        raise
+
+    payment_session_id = provider_order.get("payment_session_id")
+    if provider_order.get("order_id") != order_no or not payment_session_id:
+        await db.orders.update_one(
+            {"order_no": order_no},
+            {"$set": {"status": "payment_setup_failed"}},
+        )
+        logger.error("Cashfree returned an incomplete order response")
+        raise HTTPException(
+            status_code=502,
+            detail="Cashfree did not return a valid payment session. Please try again.",
+        )
+
+    await db.orders.update_one(
+        {"order_no": order_no},
+        {"$set": {"cashfree_order_id": order_no}},
+    )
+    return {
+        "order_no": order_no,
+        "payment_session_id": payment_session_id,
+        "environment": environment,
+    }
+
+
+@api_router.get("/payments/cashfree/orders/{order_no}")
+async def get_cashfree_order_status(order_no: str):
+    order = await db.orders.find_one({"order_no": order_no})
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+    if order["payment_method"] == "cod":
+        return {
+            "order_no": order_no,
+            "status": "COD_PENDING",
+            "amount": order["total"],
+        }
+    if order.get("payment_status") == "PAID":
+        return {
+            "order_no": order_no,
+            "status": "PAID",
+            "amount": order["total"],
+        }
+
+    provider_order = await cashfree_request("GET", f"/orders/{order_no}")
+    provider_status = provider_order.get("order_status")
+    if provider_order.get("order_id") != order_no or not payment_amount_matches(
+        provider_order.get("order_amount"),
+        order["total"],
+    ):
+        logger.error("Cashfree order details did not match AURA order %s", order_no)
+        raise HTTPException(status_code=502, detail="Payment status could not be verified")
+
+    if provider_status == "PAID":
+        await db.orders.update_one(
+            {"order_no": order_no, "payment_method": {"$in": ["upi", "card"]}},
+            {"$set": {
+                "status": "confirmed",
+                "payment_status": "PAID",
+                "paid_at": now_utc(),
+            }},
+        )
+    elif provider_status in {"EXPIRED", "TERMINATED"}:
+        await db.orders.update_one(
+            {"order_no": order_no},
+            {"$set": {"status": "payment_failed", "payment_status": provider_status}},
+        )
+
+    return {
+        "order_no": order_no,
+        "status": provider_status or "PENDING",
+        "amount": order["total"],
+    }
+
+
+@api_router.post("/payments/cashfree/webhook")
+async def cashfree_webhook(request: Request):
+    _, _, _, secret_key = cashfree_config()
+    raw_body = await request.body()
+    timestamp = request.headers.get("x-webhook-timestamp")
+    signature = request.headers.get("x-webhook-signature")
+    if not timestamp or not signature:
+        raise HTTPException(status_code=400, detail="Missing Cashfree signature headers")
+
+    if not verify_cashfree_webhook_signature(raw_body, timestamp, signature, secret_key):
+        raise HTTPException(status_code=401, detail="Invalid Cashfree webhook signature")
+
+    try:
+        event = json.loads(raw_body)
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise HTTPException(status_code=400, detail="Invalid webhook payload") from exc
+    if not isinstance(event, dict):
+        raise HTTPException(status_code=400, detail="Invalid webhook payload")
+
+    data = event.get("data")
+    if not isinstance(data, dict):
+        return {"received": True}
+    payment = data.get("payment")
+    provider_order = data.get("order")
+    if (
+        event.get("type") != "PAYMENT_SUCCESS_WEBHOOK"
+        or not isinstance(payment, dict)
+        or payment.get("payment_status") != "SUCCESS"
+        or not isinstance(provider_order, dict)
+    ):
+        return {"received": True}
+
+    order_no = provider_order.get("order_id")
+    if not isinstance(order_no, str):
+        raise HTTPException(status_code=400, detail="Missing order id in webhook")
+    order = await db.orders.find_one({"order_no": order_no})
+    if not order:
+        logger.error("Cashfree webhook referenced unknown order %s", order_no)
+        return {"received": True}
+    if order["payment_method"] not in {"upi", "card"} or not payment_amount_matches(
+        provider_order.get("order_amount"),
+        order["total"],
+    ):
+        logger.error("Cashfree webhook did not match AURA order %s", order_no)
+        raise HTTPException(status_code=400, detail="Webhook order details do not match")
+
+    await db.orders.update_one(
+        {"order_no": order_no, "payment_method": {"$in": ["upi", "card"]}},
+        {"$set": {
+            "status": "confirmed",
+            "payment_status": "PAID",
+            "paid_at": now_utc(),
+        }},
+    )
+    return {"received": True}
 
 
 # ---------- orders ----------
