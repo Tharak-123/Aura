@@ -184,6 +184,18 @@ class AddressIn(BaseModel):
     pincode: str = Field(min_length=5, max_length=10)
 
 
+class SavedAddressIn(AddressIn):
+    id: str = Field(min_length=1, max_length=64)
+    label: str = Field(default="Home", min_length=1, max_length=30)
+
+
+class AccountProfileUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=2, max_length=60)
+    phone: Optional[str] = Field(default=None, min_length=10, max_length=15)
+    saved_addresses: Optional[List[SavedAddressIn]] = Field(default=None, max_length=10)
+    wishlist_product_ids: Optional[List[int]] = Field(default=None, max_length=12)
+
+
 class CashfreeCartItemIn(BaseModel):
     product_id: int = Field(ge=1, le=12)
     qty: int = Field(1, ge=1, le=10)
@@ -409,6 +421,49 @@ async def me(user: dict = Depends(get_current_user)):
     return sanitize_user(user)
 
 
+@api_router.get("/auth/profile")
+async def get_account_profile(user: dict = Depends(get_current_user)):
+    return {
+        "user": {**sanitize_user(user), "phone": user.get("phone", "")},
+        "saved_addresses": user.get("saved_addresses", []),
+        "wishlist_product_ids": user.get("wishlist_product_ids", []),
+    }
+
+
+@api_router.put("/auth/profile")
+async def update_account_profile(
+    input: AccountProfileUpdate,
+    user: dict = Depends(get_current_user),
+):
+    updates = input.model_dump(exclude_unset=True)
+    if "name" in updates:
+        updates["name"] = updates["name"].strip()
+        if len(updates["name"]) < 2:
+            raise HTTPException(status_code=422, detail="Name must contain at least 2 characters")
+    if "phone" in updates:
+        phone = re.sub(r"\D", "", updates["phone"])
+        if not 10 <= len(phone) <= 15:
+            raise HTTPException(status_code=422, detail="Enter a valid phone number")
+        updates["phone"] = phone
+    if "saved_addresses" in updates:
+        updates["saved_addresses"] = [
+            address.model_dump() for address in input.saved_addresses or []
+        ]
+    if "wishlist_product_ids" in updates:
+        product_ids = updates["wishlist_product_ids"]
+        if any(product_id < 1 or product_id > 12 for product_id in product_ids):
+            raise HTTPException(status_code=422, detail="Wishlist contains an unknown product")
+        updates["wishlist_product_ids"] = list(dict.fromkeys(product_ids))
+    if updates:
+        await db.users.update_one({"_id": user["_id"]}, {"$set": updates})
+    updated_user = await db.users.find_one({"_id": user["_id"]})
+    return {
+        "user": {**sanitize_user(updated_user), "phone": updated_user.get("phone", "")},
+        "saved_addresses": updated_user.get("saved_addresses", []),
+        "wishlist_product_ids": updated_user.get("wishlist_product_ids", []),
+    }
+
+
 @api_router.post("/auth/refresh")
 async def refresh(request: Request, response: Response):
     token = request.cookies.get("refresh_token")
@@ -618,7 +673,10 @@ def verify_cashfree_webhook_signature(
 
 
 @api_router.post("/payments/cashfree/orders")
-async def create_cashfree_order(input: CashfreeCheckoutIn):
+async def create_cashfree_order(
+    input: CashfreeCheckoutIn,
+    user: Optional[dict] = Depends(get_optional_user),
+):
     line_items = []
     subtotal = 0
     for item in input.items:
@@ -643,8 +701,8 @@ async def create_cashfree_order(input: CashfreeCheckoutIn):
     order_no = f"AURA-{secrets.token_hex(8).upper()}"
     order = {
         "order_no": order_no,
-        "user_id": None,
-        "email": str(input.email),
+        "user_id": user["_id"] if user else None,
+        "email": user["email"] if user else str(input.email),
         "items": line_items,
         "address": {
             **input.address.model_dump(),

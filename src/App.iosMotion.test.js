@@ -39,6 +39,7 @@ describe("AURA iOS UI & Motion System", () => {
   beforeEach(() => {
     jest.useFakeTimers();
     mockMatchMedia(true);
+    window.sessionStorage.clear();
     window.location.hash = "#/";
     window.scrollTo = jest.fn();
     Object.defineProperty(window, "scrollY", {
@@ -190,5 +191,21 @@ describe("AURA iOS UI & Motion System", () => {
 
     expect(container.querySelector(".bag-count").textContent).toBe("1");
     expect(wrapper.classList.contains("is-scaled-back")).toBe(false);
+  });
+
+  test("renders aura-logo.jpg in header and footer", () => {
+    act(() => {
+      root.render(<App />);
+    });
+
+    const headerLogo = container.querySelector(".site-header .brand-logo--light");
+    const footerLogo = container.querySelector(".site-footer .brand-logo--dark");
+
+    expect(headerLogo).not.toBeNull();
+    expect(headerLogo.getAttribute("src")).toContain("/assets/aura-logo.jpg");
+    expect(footerLogo).not.toBeNull();
+    expect(footerLogo.getAttribute("src")).toContain("/assets/aura-logo.jpg");
+    expect(container.querySelector(".color-section")).toBeNull();
+    expect(container.querySelector(".intro-splash")).toBeNull();
   });
 });

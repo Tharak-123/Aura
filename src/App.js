@@ -9,6 +9,7 @@ import {
   Search,
   ShoppingBag,
   SlidersHorizontal,
+  UserRound,
   X,
 } from "lucide-react";
 import { HashRouter, Route, Routes } from "react-router-dom";
@@ -42,6 +43,7 @@ const API_BASE_URL = (
 ).replace(/\/+$/, "");
 
 const categoryFilterOptions = ["All", "Men", "Women", "Accessories", "Sale"];
+const AURA_LOGO_SRC = `${process.env.PUBLIC_URL || ""}/assets/aura-logo.jpg`;
 
 function parseProductRouteId(hash) {
   const match = String(hash || "").match(/^#?\/product\/(\d+)/);
@@ -315,6 +317,7 @@ function StorefrontShell() {
     try {
       const response = await fetch(`${API_BASE_URL}/api/payments/cashfree/orders`, {
         method: "POST",
+        credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           items: cart.map((item) => ({
@@ -433,7 +436,7 @@ function StorefrontShell() {
           </button>
 
           <a
-            className="wordmark"
+            className="wordmark wordmark-logo-link"
             href="#/"
             aria-label="AURA Fashion home"
             onClick={(event) => {
@@ -442,7 +445,11 @@ function StorefrontShell() {
               navigateHome();
             }}
           >
-            AURA<span>.</span>
+            <img
+              className="brand-logo brand-logo--light"
+              src={AURA_LOGO_SRC}
+              alt="AURA"
+            />
           </a>
 
           <nav
@@ -476,6 +483,14 @@ function StorefrontShell() {
               }}
             >
               {searchOpen ? <X size={20} /> : <Search size={20} />}
+            </button>
+            <button
+              className="icon-button account-button"
+              type="button"
+              aria-label="Account"
+              onClick={() => setProfileSheetOpen(true)}
+            >
+              <UserRound size={20} />
             </button>
             <button
               className="icon-button bag-button"
@@ -788,7 +803,12 @@ function StorefrontShell() {
                   >
                     Meet the collection <ArrowRight size={16} aria-hidden="true" />
                   </button>
-                  <span className="editorial-mark">A.</span>
+                  <img
+                    className="editorial-mark-logo"
+                    src={AURA_LOGO_SRC}
+                    alt=""
+                    aria-hidden="true"
+                  />
                 </div>
               </section>
 
@@ -840,14 +860,19 @@ function StorefrontShell() {
           <div className="footer-main">
             <div className="footer-brand">
               <a
-                className="wordmark footer-wordmark"
+                className="wordmark footer-wordmark wordmark-logo-link"
                 href="#/"
+                aria-label="AURA Fashion home"
                 onClick={(event) => {
                   event.preventDefault();
                   navigateHome();
                 }}
               >
-                AURA<span>.</span>
+                <img
+                  className="brand-logo brand-logo--dark"
+                  src={AURA_LOGO_SRC}
+                  alt="AURA"
+                />
               </a>
               <p>Everyday pieces. A little more feeling.</p>
               <a
@@ -998,6 +1023,7 @@ function StorefrontShell() {
             ?.querySelector("img");
           triggerAddWithFlyAndToast(item, item.defaultSize || "M", img);
         }}
+        onFavoriteIdsChange={setFavorites}
       />
     </div>
   );
