@@ -15,6 +15,7 @@ const pdpTabs = [
 export function ProductDetailPage({
   productId,
   products,
+  purchaseDisabled = false,
   favorites,
   onToggleFavorite,
   onAddToBagWithSource,
@@ -60,6 +61,7 @@ export function ProductDetailPage({
   const isFavorite = favorites.includes(product.id);
   const selectedSizeInStock =
     product.stockBySize === undefined || product.stockBySize[selectedSize] > 0;
+  const canPurchase = selectedSizeInStock && !purchaseDisabled;
 
   const relatedProducts = products
     .filter((p) => p.id !== product.id)
@@ -176,13 +178,19 @@ export function ProductDetailPage({
             <button
               type="button"
               className="button button-dark pdp-inline-add"
-              disabled={!selectedSizeInStock}
+              disabled={!canPurchase}
               onClick={() =>
                 onAddToBagWithSource(product, selectedSize, heroImageRef.current)
               }
             >
               <ShoppingBag size={16} aria-hidden="true" />
-              <span>{selectedSizeInStock ? `Add to Bag · ${formatPrice(product.price)}` : "Sold out"}</span>
+              <span>
+                {purchaseDisabled
+                  ? "Preview only"
+                  : selectedSizeInStock
+                    ? `Add to Bag · ${formatPrice(product.price)}`
+                    : "Sold out"}
+              </span>
             </button>
             <button
               type="button"
@@ -237,6 +245,7 @@ export function ProductDetailPage({
               product={item}
               index={idx}
               isFavorite={favorites.includes(item.id)}
+              purchaseDisabled={purchaseDisabled}
               onToggleFavorite={onToggleFavorite}
               onQuickAdd={(p, e) => {
                 const img = e?.currentTarget
@@ -265,12 +274,16 @@ export function ProductDetailPage({
           <button
             type="button"
             className="button button-dark sticky-pdp-cta"
-            disabled={!selectedSizeInStock}
+            disabled={!canPurchase}
             onClick={() =>
               onAddToBagWithSource(product, selectedSize, heroImageRef.current)
             }
           >
-          {selectedSizeInStock ? "Add to Bag" : "Sold out"}
+          {purchaseDisabled
+            ? "Preview only"
+            : selectedSizeInStock
+              ? "Add to Bag"
+              : "Sold out"}
           </button>
         </div>
       </div>

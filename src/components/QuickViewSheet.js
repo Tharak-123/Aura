@@ -15,6 +15,7 @@ export function QuickViewSheet({
   open,
   onOpenChange,
   isFavorite,
+  purchaseDisabled = false,
   onToggleFavorite,
   onAddToBag,
   onNavigateProduct,
@@ -45,6 +46,7 @@ export function QuickViewSheet({
   const sizes = product.sizes || ["XS", "S", "M", "L", "XL"];
   const selectedSizeInStock =
     product.stockBySize === undefined || product.stockBySize[selectedSize] > 0;
+  const canPurchase = selectedSizeInStock && !purchaseDisabled;
 
   return (
     <IOSBottomSheet
@@ -136,13 +138,17 @@ export function QuickViewSheet({
             <button
               type="button"
               className="button button-dark sheet-primary-cta"
-              disabled={!selectedSizeInStock}
+              disabled={!canPurchase}
               onClick={() => {
                 onAddToBag(product, selectedSize, imgRef.current);
                 onOpenChange(false);
               }}
             >
-              {selectedSizeInStock ? `Add to Bag · ${selectedSize}` : "Sold out"}
+              {purchaseDisabled
+                ? "Preview only"
+                : selectedSizeInStock
+                  ? `Add to Bag · ${selectedSize}`
+                  : "Sold out"}
             </button>
             <button
               type="button"

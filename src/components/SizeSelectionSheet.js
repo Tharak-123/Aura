@@ -15,6 +15,7 @@ const sizeDimensions = {
 export function SizeSelectionSheet({
   product,
   open,
+  purchaseDisabled = false,
   onOpenChange,
   onConfirmSize,
 }) {
@@ -39,6 +40,7 @@ export function SizeSelectionSheet({
   const sizes = product.sizes || ["XS", "S", "M", "L", "XL"];
   const selectedSizeInStock =
     product.stockBySize === undefined || product.stockBySize[selectedSize] > 0;
+  const canPurchase = selectedSizeInStock && !purchaseDisabled;
 
   return (
     <IOSBottomSheet
@@ -98,15 +100,17 @@ export function SizeSelectionSheet({
         <button
           type="button"
           className="button button-dark sheet-primary-cta"
-          disabled={!selectedSizeInStock}
+          disabled={!canPurchase}
           onClick={() => {
             onConfirmSize(product, selectedSize, previewImgRef.current);
             onOpenChange(false);
           }}
         >
-          {selectedSizeInStock
-            ? `Add Size ${selectedSize} to Bag · ${formatPrice(product.price)}`
-            : "Sold out"}
+          {purchaseDisabled
+            ? "Preview only"
+            : selectedSizeInStock
+              ? `Add Size ${selectedSize} to Bag · ${formatPrice(product.price)}`
+              : "Sold out"}
         </button>
       </div>
     </IOSBottomSheet>

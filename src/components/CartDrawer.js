@@ -7,6 +7,7 @@ import { formatPrice, paymentModes } from "@/data/products";
 export function CartDrawer({
   open,
   onClose,
+  purchaseDisabled = false,
   cart,
   cartCount,
   cartTotal,
@@ -110,7 +111,22 @@ export function CartDrawer({
               </button>
             </div>
 
-            {cart.length === 0 ? (
+            {purchaseDisabled ? (
+              <div className="cart-empty" role="status">
+                <ShoppingBag size={30} strokeWidth={1.3} />
+                <p>
+                  Demo preview only. Sample products cannot be added to your bag
+                  or checked out.
+                </p>
+                <button
+                  className="button button-dark"
+                  type="button"
+                  onClick={onClose}
+                >
+                  Continue browsing <ArrowRight size={15} />
+                </button>
+              </div>
+            ) : cart.length === 0 ? (
               <div className="cart-empty">
                 <ShoppingBag size={30} strokeWidth={1.3} />
                 <p>Your bag is taking a little breather.</p>

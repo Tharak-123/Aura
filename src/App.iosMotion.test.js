@@ -223,6 +223,40 @@ describe("AURA iOS UI & Motion System", () => {
     expect(wrapper.classList.contains("is-scaled-back")).toBe(false);
   });
 
+  test("shows demo products without allowing cart or checkout when the API is unavailable", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockRejectedValue(new TypeError("Failed to fetch")),
+    );
+    await renderApp(root);
+
+    expect(container.querySelector(".catalog-demo-notice").textContent).toContain(
+      "Demo preview — sample products only.",
+    );
+    expect(container.querySelector(".product-title-link").textContent).toContain(
+      "Everyday Heavyweight Tee",
+    );
+    expect(container.querySelector(".quick-add").disabled).toBe(true);
+
+    act(() => {
+      container
+        .querySelector(".product-title-link")
+        .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(container.querySelector(".pdp-inline-add").disabled).toBe(true);
+    expect(container.querySelector(".sticky-pdp-cta").disabled).toBe(true);
+
+    act(() => {
+      container
+        .querySelector('[aria-label^="Shopping bag"]')
+        .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(document.body.querySelector(".cart-drawer").textContent).toContain(
+      "Demo preview only.",
+    );
+    expect(document.body.querySelector(".checkout-button")).toBeNull();
+  });
+
   test("uses a transparent SVG wordmark in the footer", async () => {
     await renderApp(root);
 

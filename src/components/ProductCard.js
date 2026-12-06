@@ -8,6 +8,7 @@ export function ProductCard({
   product,
   index,
   isFavorite,
+  purchaseDisabled = false,
   onToggleFavorite,
   onQuickAdd,
   onOpenQuickView,
@@ -125,9 +126,13 @@ export function ProductCard({
             className="quick-add"
             type="button"
             onClick={(event) => onQuickAdd(product, event)}
-            disabled={!hasStock}
+            disabled={!hasStock || purchaseDisabled}
           >
-            {hasStock ? <>Add to bag <span>+</span></> : "Sold out"}
+            {purchaseDisabled
+              ? "Preview only"
+              : hasStock
+                ? <>Add to bag <span>+</span></>
+                : "Sold out"}
           </button>
           <button
             className="size-select-trigger"

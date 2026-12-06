@@ -34,6 +34,7 @@ import {
   formatPrice,
   navigation,
   normalizeStoreProduct,
+  products as sampleProducts,
   productTypes,
 } from "@/data/products";
 import { API_BASE_URL } from "@/config/api";
@@ -58,6 +59,7 @@ function StorefrontShell() {
   const [products, setProducts] = useState([]);
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [catalogError, setCatalogError] = useState("");
+  const [catalogIsDemo, setCatalogIsDemo] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -107,6 +109,8 @@ function StorefrontShell() {
       }
       const catalog = result.items.map(normalizeStoreProduct);
       setProducts(catalog);
+      setCatalogIsDemo(false);
+      setCatalogError("");
     } catch (error) {
       const endpoint = API_BASE_URL || `${window.location.origin}/api`;
       setCatalogError(
@@ -116,6 +120,8 @@ function StorefrontShell() {
             ? error.message
             : "The live product catalog is unavailable.",
       );
+      setProducts(sampleProducts.map((product) => ({ ...product, label: "DEMO" })));
+      setCatalogIsDemo(true);
     } finally {
       setCatalogLoading(false);
     }
@@ -324,6 +330,8 @@ function StorefrontShell() {
 
   const addToCart = useCallback(
     (product, size = product.defaultSize || "M") => {
+      if (catalogIsDemo) return;
+
       setCart((currentCart) => {
         const existingItem = currentCart.find(
           (item) => item.id === product.id && (item.size || "M") === size,
@@ -341,18 +349,20 @@ function StorefrontShell() {
       });
       setCheckoutMessage("");
     },
-    [],
+    [catalogIsDemo],
   );
 
   const triggerAddWithFlyAndToast = useCallback(
     (product, size, sourceElement) => {
+      if (catalogIsDemo) return;
+
       const chosenSize = size || product.defaultSize || "M";
       triggerFlyToCart(sourceElement, () => {
         addToCart(product, chosenSize);
         showToast("Added to Bag", "View", () => setCartOpen(true));
       });
     },
-    [addToCart, showToast, triggerFlyToCart],
+    [addToCart, catalogIsDemo, showToast, triggerFlyToCart],
   );
 
   const handleQuickAdd = (product, event) => {
@@ -410,6 +420,11 @@ function StorefrontShell() {
 
   const handleCheckout = async (event) => {
     event.preventDefault();
+    if (catalogIsDemo) {
+      setCheckoutMessage("Checkout is disabled in demo preview.");
+      return;
+    }
+
     setIsCheckingOut(true);
     setCheckoutMessage("");
     const formData = new FormData(event.currentTarget);
@@ -652,6 +667,7 @@ function StorefrontShell() {
             <ProductDetailPage
               productId={activeProductId}
               products={products}
+              purchaseDisabled={catalogIsDemo}
               favorites={favorites}
               onToggleFavorite={toggleFavorite}
               onAddToBagWithSource={triggerAddWithFlyAndToast}
@@ -847,16 +863,30 @@ function StorefrontShell() {
                   ))}
                 </div>
 
+                {catalogIsDemo && (
+                  <div className="catalog-demo-notice" role="status">
+                    <p>
+                      <strong>Demo preview — sample products only.</strong>{" "}
+                      The live catalog is unavailable. These items cannot be
+                      purchased; cart and checkout are disabled.
+                    </p>
+                    <details>
+                      <summary>Connection details</summary>
+                      <p>{catalogError}</p>
+                    </details>
+                    <button
+                      className="text-link"
+                      type="button"
+                      onClick={loadCatalog}
+                    >
+                      Retry live catalog <ArrowRight size={15} />
+                    </button>
+                  </div>
+                )}
+
                 {catalogLoading ? (
                   <div className="empty-search" role="status">
                     Loading the latest pieces…
-                  </div>
-                ) : catalogError ? (
-                  <div className="empty-search" role="alert">
-                    <p>Live product catalog unavailable: {catalogError}</p>
-                    <button className="text-link" type="button" onClick={loadCatalog}>
-                      Try again <ArrowRight size={15} />
-                    </button>
                   </div>
                 ) : filteredProducts.length > 0 ? (
                   <div className="product-grid">
@@ -866,6 +896,7 @@ function StorefrontShell() {
                         product={product}
                         index={index}
                         isFavorite={favorites.includes(product.id)}
+                        purchaseDisabled={catalogIsDemo}
                         onToggleFavorite={toggleFavorite}
                         onQuickAdd={handleQuickAdd}
                         onOpenQuickView={(p) => setQuickViewProduct(p)}
@@ -1090,6 +1121,7 @@ function StorefrontShell() {
       <CartDrawer
         open={cartOpen}
         onClose={() => setCartOpen(false)}
+        purchaseDisabled={catalogIsDemo}
         cart={cart}
         cartCount={cartCount}
         cartTotal={cartTotal}
@@ -1125,6 +1157,7 @@ function StorefrontShell() {
       <SizeSelectionSheet
         product={sizeSheetProduct}
         open={Boolean(sizeSheetProduct)}
+        purchaseDisabled={catalogIsDemo}
         onOpenChange={(open) => {
           if (!open) setSizeSheetProduct(null);
         }}
@@ -1136,6 +1169,7 @@ function StorefrontShell() {
       <QuickViewSheet
         product={quickViewProduct}
         open={Boolean(quickViewProduct)}
+        purchaseDisabled={catalogIsDemo}
         onOpenChange={(open) => {
           if (!open) setQuickViewProduct(null);
         }}
