@@ -25,13 +25,20 @@ export function SizeSelectionSheet({
 
   useEffect(() => {
     if (product) {
-      setSelectedSize(product.defaultSize || product.sizes?.[0] || "M");
+      const firstAvailableSize = product.sizes?.find(
+        (size) => product.stockBySize?.[size] > 0,
+      );
+      setSelectedSize(
+        firstAvailableSize || product.defaultSize || product.sizes?.[0] || "M",
+      );
     }
   }, [product]);
 
   if (!product) return null;
 
   const sizes = product.sizes || ["XS", "S", "M", "L", "XL"];
+  const selectedSizeInStock =
+    product.stockBySize === undefined || product.stockBySize[selectedSize] > 0;
 
   return (
     <IOSBottomSheet
@@ -73,6 +80,7 @@ export function SizeSelectionSheet({
                 role="radio"
                 aria-checked={isSelected}
                 className={`size-pill${isSelected ? " is-selected" : ""}`}
+                disabled={product.stockBySize !== undefined && product.stockBySize[size] <= 0}
                 onClick={() => setSelectedSize(size)}
               >
                 <span>{size}</span>
@@ -90,12 +98,15 @@ export function SizeSelectionSheet({
         <button
           type="button"
           className="button button-dark sheet-primary-cta"
+          disabled={!selectedSizeInStock}
           onClick={() => {
             onConfirmSize(product, selectedSize, previewImgRef.current);
             onOpenChange(false);
           }}
         >
-          Add Size {selectedSize} to Bag · {formatPrice(product.price)}
+          {selectedSizeInStock
+            ? `Add Size ${selectedSize} to Bag · ${formatPrice(product.price)}`
+            : "Sold out"}
         </button>
       </div>
     </IOSBottomSheet>

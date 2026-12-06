@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { ArrowLeft, Heart, Ruler, ShieldCheck, ShoppingBag, Truck } from "lucide-react";
 import { EDITORIAL_EASE } from "@/constants/motion";
-import { formatPrice, products } from "@/data/products";
+import { formatPrice } from "@/data/products";
 import { SegmentedControl } from "@/components/SegmentedControl";
 import { ProductCard } from "@/components/ProductCard";
 
@@ -14,6 +14,7 @@ const pdpTabs = [
 
 export function ProductDetailPage({
   productId,
+  products,
   favorites,
   onToggleFavorite,
   onAddToBagWithSource,
@@ -22,23 +23,43 @@ export function ProductDetailPage({
   onBackHome,
   onNavigateProduct,
 }) {
-  const product = products.find((p) => String(p.id) === String(productId)) || products[0];
-  const [selectedSize, setSelectedSize] = useState(product.defaultSize || "M");
+  const product = products.find((p) => String(p.id) === String(productId));
+  const [selectedSize, setSelectedSize] = useState("M");
   const [activeTab, setActiveTab] = useState("overview");
   const [activeSlide, setActiveSlide] = useState(0);
   const heroImageRef = useRef(null);
   const prefersReduced = useReducedMotion();
 
   useEffect(() => {
-    setSelectedSize(product.defaultSize || product.sizes?.[0] || "M");
+    if (!product) return;
+    const firstAvailableSize = product.sizes?.find(
+      (size) => product.stockBySize?.[size] > 0,
+    );
+    setSelectedSize(
+      firstAvailableSize || product.defaultSize || product.sizes?.[0] || "M",
+    );
     setActiveTab("overview");
     setActiveSlide(0);
     window.scrollTo({ top: 0, behavior: "auto" });
   }, [product]);
 
+  if (!product) {
+    return (
+      <section className="section-wrap pdp-top-bar" role="status">
+        <button type="button" className="pdp-back-btn" onClick={onBackHome}>
+          <ArrowLeft size={16} aria-hidden="true" />
+          <span>Back to the edit</span>
+        </button>
+        <p>This piece is unavailable or has been removed.</p>
+      </section>
+    );
+  }
+
   const images = [product.image, product.secondaryImage].filter(Boolean);
   const sizes = product.sizes || ["XS", "S", "M", "L", "XL"];
   const isFavorite = favorites.includes(product.id);
+  const selectedSizeInStock =
+    product.stockBySize === undefined || product.stockBySize[selectedSize] > 0;
 
   const relatedProducts = products
     .filter((p) => p.id !== product.id)
@@ -142,6 +163,7 @@ export function ProductDetailPage({
                   type="button"
                   className={`size-pill${selectedSize === size ? " is-selected" : ""}`}
                   aria-pressed={selectedSize === size}
+                  disabled={product.stockBySize !== undefined && product.stockBySize[size] <= 0}
                   onClick={() => setSelectedSize(size)}
                 >
                   {size}
@@ -154,12 +176,13 @@ export function ProductDetailPage({
             <button
               type="button"
               className="button button-dark pdp-inline-add"
+              disabled={!selectedSizeInStock}
               onClick={() =>
                 onAddToBagWithSource(product, selectedSize, heroImageRef.current)
               }
             >
               <ShoppingBag size={16} aria-hidden="true" />
-              <span>Add to Bag · {formatPrice(product.price)}</span>
+              <span>{selectedSizeInStock ? `Add to Bag · ${formatPrice(product.price)}` : "Sold out"}</span>
             </button>
             <button
               type="button"
@@ -242,11 +265,12 @@ export function ProductDetailPage({
           <button
             type="button"
             className="button button-dark sticky-pdp-cta"
+            disabled={!selectedSizeInStock}
             onClick={() =>
               onAddToBagWithSource(product, selectedSize, heroImageRef.current)
             }
           >
-            Add to Bag
+          {selectedSizeInStock ? "Add to Bag" : "Sold out"}
           </button>
         </div>
       </div>

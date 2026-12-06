@@ -11,7 +11,15 @@ export function CartDrawer({
   cartCount,
   cartTotal,
   cartShipping,
+  discount,
   checkoutTotal,
+  couponInput,
+  appliedCoupon,
+  onCouponChange,
+  onApplyCoupon,
+  onClearCoupon,
+  couponMessage,
+  isQuoting,
   paymentMode,
   onChangePaymentMode,
   checkoutMessage,
@@ -177,11 +185,50 @@ export function CartDrawer({
                       {cartShipping === 0 ? "Free" : formatPrice(cartShipping)}
                     </strong>
                   </div>
+                  {discount > 0 && (
+                    <div className="cart-discount-row">
+                      <span>Discount</span>
+                      <strong>-{formatPrice(discount)}</strong>
+                    </div>
+                  )}
                   <div className="cart-total">
                     <span>Total</span>
                     <strong>{formatPrice(checkoutTotal)}</strong>
                   </div>
                   <p>Free shipping on orders over ₹1,999.</p>
+                  <div className="coupon-entry">
+                    <label htmlFor="cart-coupon">Promo code</label>
+                    <div className="coupon-entry-row">
+                      <input
+                        id="cart-coupon"
+                        autoComplete="off"
+                        maxLength={32}
+                        value={couponInput}
+                        onChange={(event) => onCouponChange(event.target.value)}
+                        placeholder="Enter code"
+                      />
+                      <button
+                        type="button"
+                        onClick={onApplyCoupon}
+                        disabled={isQuoting || !couponInput.trim()}
+                      >
+                        {isQuoting ? "Checking..." : "Apply"}
+                      </button>
+                      {appliedCoupon && (
+                        <button
+                          className="coupon-remove"
+                          type="button"
+                          onClick={onClearCoupon}
+                          disabled={isQuoting}
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                    {couponMessage && (
+                      <p className="coupon-message" role="status">{couponMessage}</p>
+                    )}
+                  </div>
                   <fieldset className="payment-methods">
                     <legend>Payment method</legend>
                     {paymentModes.map((mode) => (

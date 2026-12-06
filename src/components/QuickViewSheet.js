@@ -28,7 +28,12 @@ export function QuickViewSheet({
 
   useEffect(() => {
     if (product) {
-      setSelectedSize(product.defaultSize || product.sizes?.[0] || "M");
+      const firstAvailableSize = product.sizes?.find(
+        (size) => product.stockBySize?.[size] > 0,
+      );
+      setSelectedSize(
+        firstAvailableSize || product.defaultSize || product.sizes?.[0] || "M",
+      );
       setActiveTab("overview");
       setActiveImageIdx(0);
     }
@@ -38,6 +43,8 @@ export function QuickViewSheet({
 
   const images = [product.image, product.secondaryImage].filter(Boolean);
   const sizes = product.sizes || ["XS", "S", "M", "L", "XL"];
+  const selectedSizeInStock =
+    product.stockBySize === undefined || product.stockBySize[selectedSize] > 0;
 
   return (
     <IOSBottomSheet
@@ -116,6 +123,7 @@ export function QuickViewSheet({
                   key={size}
                   type="button"
                   className={`size-pill${selectedSize === size ? " is-selected" : ""}`}
+                  disabled={product.stockBySize !== undefined && product.stockBySize[size] <= 0}
                   onClick={() => setSelectedSize(size)}
                 >
                   {size}
@@ -128,12 +136,13 @@ export function QuickViewSheet({
             <button
               type="button"
               className="button button-dark sheet-primary-cta"
+              disabled={!selectedSizeInStock}
               onClick={() => {
                 onAddToBag(product, selectedSize, imgRef.current);
                 onOpenChange(false);
               }}
             >
-              Add to Bag · {selectedSize}
+              {selectedSizeInStock ? `Add to Bag · ${selectedSize}` : "Sold out"}
             </button>
             <button
               type="button"

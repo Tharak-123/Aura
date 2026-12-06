@@ -1,18 +1,19 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
+import { vi } from "vitest";
 
-jest.mock(
+vi.mock(
   "react-router-dom",
   () => ({
     HashRouter: ({ children }) => children,
     Routes: ({ children }) => children,
     Route: ({ element }) => element,
-  }),
-  { virtual: true },
+  })
 );
 
 import App from "../App";
 import { flyToCart } from "./useFlyToCart";
+import { products as storefrontProducts } from "../data/products";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -20,29 +21,37 @@ function mockMatchMedia(reducedMotion = false) {
   Object.defineProperty(window, "matchMedia", {
     writable: true,
     configurable: true,
-    value: jest.fn().mockImplementation((query) => ({
+    value: vi.fn().mockImplementation((query) => ({
       matches: query === "(prefers-reduced-motion: reduce)" ? reducedMotion : false,
       media: query,
       onchange: null,
-      addListener: jest.fn(),
-      removeListener: jest.fn(),
-      addEventListener: jest.fn(),
-      removeEventListener: jest.fn(),
-      dispatchEvent: jest.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
     })),
   });
 }
 
+const testCatalog = storefrontProducts.map((product) => ({
+  ...product,
+  old_price: product.oldPrice,
+  secondary_image: product.secondaryImage,
+  default_size: product.defaultSize,
+  stock_by_size: Object.fromEntries(product.sizes.map((size) => [size, 5])),
+}));
+
 describe("flyToCart", () => {
   beforeEach(() => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
     mockMatchMedia(false);
     document.body.innerHTML = "";
   });
 
   afterEach(() => {
-    jest.useRealTimers();
-    jest.restoreAllMocks();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
     document.body.innerHTML = "";
   });
 
@@ -76,9 +85,9 @@ describe("flyToCart", () => {
 
     const animateCalls = [];
     const origCloneNode = sourceImg.cloneNode.bind(sourceImg);
-    jest.spyOn(sourceImg, "cloneNode").mockImplementation((deep) => {
+    vi.spyOn(sourceImg, "cloneNode").mockImplementation((deep) => {
       const clone = origCloneNode(deep);
-      clone.animate = jest.fn((keyframes, options) => {
+      clone.animate = vi.fn((keyframes, options) => {
         const anim = {
           keyframes,
           options,
@@ -91,7 +100,7 @@ describe("flyToCart", () => {
       return clone;
     });
 
-    const onFinish = jest.fn();
+    const onFinish = vi.fn();
     flyToCart({
       sourceElement: sourceImg,
       targetElement: targetIcon,
@@ -131,7 +140,7 @@ describe("flyToCart", () => {
     expect(onFinish).toHaveBeenCalledTimes(1);
     expect(targetIcon.classList.contains("cart-bounce")).toBe(true);
 
-    jest.advanceTimersByTime(300);
+    vi.advanceTimersByTime(300);
     expect(targetIcon.classList.contains("cart-bounce")).toBe(false);
   });
 
@@ -152,9 +161,9 @@ describe("flyToCart", () => {
     const anims = [];
     [img1, img2].forEach((img) => {
       const origClone = img.cloneNode.bind(img);
-      jest.spyOn(img, "cloneNode").mockImplementation((deep) => {
+      vi.spyOn(img, "cloneNode").mockImplementation((deep) => {
         const clone = origClone(deep);
-        clone.animate = jest.fn(() => {
+        clone.animate = vi.fn(() => {
           const anim = { onfinish: null, oncancel: null };
           anims.push(anim);
           return anim;
@@ -163,7 +172,7 @@ describe("flyToCart", () => {
       });
     });
 
-    const onFinish = jest.fn();
+    const onFinish = vi.fn();
     flyToCart({ sourceElement: img1, targetElement: target, onFinish });
     flyToCart({ sourceElement: img2, targetElement: target, onFinish });
 
@@ -194,7 +203,7 @@ describe("flyToCart", () => {
 
     document.body.append(img, target);
 
-    const onFinish = jest.fn();
+    const onFinish = vi.fn();
     const anim = flyToCart({ sourceElement: img, targetElement: target, onFinish });
 
     expect(anim).toBeNull();
@@ -209,8 +218,25 @@ describe("Storefront fly-to-cart integration", () => {
   let root;
 
   beforeEach(() => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
     mockMatchMedia(false);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url) => Promise.resolve({
+        ok: true,
+        json: () =>
+          String(url).includes("/checkout/quote")
+            ? {
+                items: [],
+                subtotal: 899,
+                discount: 0,
+                shipping: 79,
+                total: 978,
+                coupon: null,
+              }
+            : { items: testCatalog, total: testCatalog.length },
+      })),
+    );
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
@@ -221,14 +247,15 @@ describe("Storefront fly-to-cart integration", () => {
       root.unmount();
     });
     container.remove();
-    jest.useRealTimers();
-    jest.restoreAllMocks();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
-  test("animates specific product miniature and increments bag count on finish", () => {
+  test("animates specific product miniature and increments bag count on finish", async () => {
     const activeAnimations = [];
     const origAnimate = HTMLElement.prototype.animate;
-    HTMLElement.prototype.animate = jest.fn(function (keyframes, options) {
+    HTMLElement.prototype.animate = vi.fn(function (keyframes, options) {
       const anim = { keyframes, options, onfinish: null, oncancel: null };
       activeAnimations.push(anim);
       return anim;
@@ -236,6 +263,11 @@ describe("Storefront fly-to-cart integration", () => {
 
     act(() => {
       root.render(<App />);
+    });
+    await act(async () => {
+      for (let turn = 0; turn < 10; turn += 1) {
+        await Promise.resolve();
+      }
     });
 
     const bagIcon = container.querySelector(".bag-icon");

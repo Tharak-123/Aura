@@ -235,7 +235,7 @@ export const categories = [
     subtitle: "Easy layers, all day",
     filter: "Men",
     image:
-      "https://images.unsplash.com/photo-1529139574466-a303027c1d8b?auto=format&fit=crop&w=1100&q=85",
+      "https://images.unsplash.com/photo-1516826957135-700dedea698c?auto=format&fit=crop&w=1100&q=85",
   },
   {
     title: "For her",
@@ -297,6 +297,25 @@ export const paymentModes = [
   { value: "upi", label: "UPI" },
   { value: "card", label: "Credit/debit card" },
 ];
+
+export const normalizeStoreProduct = (product) => {
+  const stockBySize = product.stock_by_size || product.stockBySize || {};
+  const oldPrice = product.old_price ?? product.oldPrice ?? undefined;
+  return {
+    ...product,
+    oldPrice,
+    secondaryImage: product.secondary_image || product.secondaryImage || "",
+    defaultSize: product.default_size || product.defaultSize || product.sizes?.[0],
+    fabricCare: product.fabric_care || product.fabricCare || "",
+    fitNote: product.fit_note || product.fitNote || "",
+    stockBySize,
+    totalStock: Object.values(stockBySize).reduce(
+      (total, quantity) => total + Number(quantity || 0),
+      0,
+    ),
+    label: product.label || (oldPrice ? "SALE" : ""),
+  };
+};
 
 export const formatPrice = (amount) =>
   new Intl.NumberFormat("en-IN", {

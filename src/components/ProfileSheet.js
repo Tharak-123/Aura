@@ -12,11 +12,8 @@ import {
   UserRound,
 } from "lucide-react";
 import { IOSBottomSheet } from "@/components/IOSBottomSheet";
-import { formatPrice, products } from "@/data/products";
-
-const API_BASE_URL = (
-  process.env.REACT_APP_API_URL || "http://localhost:8000"
-).replace(/\/+$/, "");
+import { API_BASE_URL } from "@/config/api";
+import { formatPrice } from "@/data/products";
 
 async function accountRequest(path, options = {}) {
   let response;
@@ -27,13 +24,31 @@ async function accountRequest(path, options = {}) {
     });
   } catch (error) {
     if (error instanceof TypeError) {
-      throw new Error("Account service is unavailable. Please start the AURA API and try again.");
+      const endpoint = API_BASE_URL || `${window.location.origin}/api`;
+      throw new Error(
+        `Cannot reach the AURA account API at ${endpoint}. Verify that the backend is deployed and VITE_API_URL is configured.`,
+      );
     }
     throw error;
   }
-  const result = await response.json();
+  let result;
+  try {
+    result = await response.json();
+  } catch {
+    if (response.status === 404) {
+      throw new Error(
+        "The account API route was not found. Check the backend deployment and VITE_API_URL.",
+      );
+    }
+    throw new Error(`The account API returned an invalid response (HTTP ${response.status}).`);
+  }
   if (!response.ok) {
-    const error = new Error(result.detail || "Could not complete the account request.");
+    const message = result.detail || (
+      response.status === 404
+        ? "The AURA account API was not found. Verify the backend deployment and VITE_API_URL."
+        : "Could not complete the account request."
+    );
+    const error = new Error(message);
     error.status = response.status;
     throw error;
   }
@@ -77,6 +92,7 @@ function AccountMenuItem({ icon: Icon, title, detail, onClick }) {
 export function ProfileSheet({
   open,
   onOpenChange,
+  products,
   favorites,
   cartCount,
   onOpenBag,

@@ -15,6 +15,8 @@ export function ProductCard({
   onNavigateProduct,
 }) {
   const prefersReduced = useReducedMotion();
+  const hasStock =
+    product.totalStock === undefined || product.totalStock > 0;
   const cardRef = useRef(null);
   const [isVisible, setIsVisible] = useState(
     () => typeof IntersectionObserver === "undefined" || Boolean(prefersReduced),
@@ -123,14 +125,16 @@ export function ProductCard({
             className="quick-add"
             type="button"
             onClick={(event) => onQuickAdd(product, event)}
+            disabled={!hasStock}
           >
-            Add to bag <span>+</span>
+            {hasStock ? <>Add to bag <span>+</span></> : "Sold out"}
           </button>
           <button
             className="size-select-trigger"
             type="button"
             aria-label={`Select size for ${product.name}`}
             onClick={() => onOpenSizeSheet(product)}
+            disabled={!hasStock}
           >
             Sizes
           </button>

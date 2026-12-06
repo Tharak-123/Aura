@@ -30,19 +30,19 @@ jobs:
       - name: Install dependencies
         run: npm ci --legacy-peer-deps
 
-      - name: Set the GitHub Pages asset path
+      - name: Set the GitHub Pages base path
         shell: bash
         run: |
           repository_name="${GITHUB_REPOSITORY#*/}"
           if [[ "$repository_name" == *.github.io ]]; then
-            echo "PUBLIC_URL=/" >> "$GITHUB_ENV"
+            echo "BASE_PATH=/" >> "$GITHUB_ENV"
           else
-            echo "PUBLIC_URL=/$repository_name" >> "$GITHUB_ENV"
+            echo "BASE_PATH=/$repository_name/" >> "$GITHUB_ENV"
           fi
 
       - name: Build frontend
         env:
-          REACT_APP_API_URL: ${{ vars.REACT_APP_API_URL }}
+          VITE_API_URL: ${{ vars.VITE_API_URL || 'https://aura-production-0467416c.up.railway.app' }}
         run: npm run build
 
       - name: Configure GitHub Pages
@@ -51,7 +51,7 @@ jobs:
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: build
+          path: dist
 
   deploy:
     environment:

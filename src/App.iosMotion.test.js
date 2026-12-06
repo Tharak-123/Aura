@@ -1,16 +1,17 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
+import { vi } from "vitest";
 
-jest.mock(
+vi.mock(
   "react-router-dom",
   () => ({
     HashRouter: ({ children }) => children,
     Routes: ({ children }) => children,
     Route: ({ element }) => element,
-  }),
-  { virtual: true },
+  })
 );
 
+import { products as storefrontProducts } from "./data/products";
 import App from "./App";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -19,17 +20,36 @@ function mockMatchMedia(reducedMotion = true) {
   Object.defineProperty(window, "matchMedia", {
     writable: true,
     configurable: true,
-    value: jest.fn().mockImplementation((query) => ({
+    value: vi.fn().mockImplementation((query) => ({
       matches: query === "(prefers-reduced-motion: reduce)" ? reducedMotion : false,
       media: query,
       onchange: null,
-      addListener: jest.fn(),
-      removeListener: jest.fn(),
-      addEventListener: jest.fn(),
-      removeEventListener: jest.fn(),
-      dispatchEvent: jest.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
     })),
   });
+}
+
+const testCatalog = storefrontProducts.map((product) => ({
+  ...product,
+  old_price: product.oldPrice,
+  secondary_image: product.secondaryImage,
+  default_size: product.defaultSize,
+  stock_by_size: Object.fromEntries(product.sizes.map((size) => [size, 5])),
+}));
+
+async function renderApp(root) {
+  act(() => {
+    root.render(<App />);
+  });
+  vi.useRealTimers();
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  vi.useFakeTimers();
 }
 
 describe("AURA iOS UI & Motion System", () => {
@@ -37,11 +57,28 @@ describe("AURA iOS UI & Motion System", () => {
   let root;
 
   beforeEach(() => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
     mockMatchMedia(true);
     window.sessionStorage.clear();
     window.location.hash = "#/";
-    window.scrollTo = jest.fn();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url) => Promise.resolve({
+        ok: true,
+        json: () =>
+          String(url).includes("/checkout/quote")
+            ? {
+                items: [],
+                subtotal: 899,
+                discount: 0,
+                shipping: 79,
+                total: 978,
+                coupon: null,
+              }
+            : { items: testCatalog, total: testCatalog.length },
+      })),
+    );
+    window.scrollTo = vi.fn();
     Object.defineProperty(window, "scrollY", {
       writable: true,
       configurable: true,
@@ -58,14 +95,13 @@ describe("AURA iOS UI & Motion System", () => {
     });
     container.remove();
     document.body.innerHTML = "";
-    jest.useRealTimers();
-    jest.restoreAllMocks();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
-  test("header becomes scroll-aware frosted bar when scrolled past threshold", () => {
-    act(() => {
-      root.render(<App />);
-    });
+  test("header becomes scroll-aware frosted bar when scrolled past threshold", async () => {
+    await renderApp(root);
 
     const header = container.querySelector(".site-header");
     expect(header.classList.contains("is-scrolled")).toBe(false);
@@ -79,9 +115,7 @@ describe("AURA iOS UI & Motion System", () => {
   });
 
   test("renders mobile bottom tab bar, segmented controls, lookbook carousel, and Dynamic Island toast", async () => {
-    act(() => {
-      root.render(<App />);
-    });
+    await renderApp(root);
 
     const mobileTabs = container.querySelectorAll(".mobile-tab-item");
     expect(mobileTabs).toHaveLength(5);
@@ -126,20 +160,18 @@ describe("AURA iOS UI & Motion System", () => {
     expect(toast.textContent).toContain("View");
 
     await act(async () => {
-      jest.advanceTimersByTime(2500);
+      vi.advanceTimersByTime(2500);
       await Promise.resolve();
     });
     await act(async () => {
-      jest.advanceTimersByTime(100);
+      vi.advanceTimersByTime(100);
       await Promise.resolve();
     });
     expect(container.querySelector(".dynamic-island-toast")).toBeNull();
   });
 
-  test("navigates to product detail page with sticky action bar and segmented tabs", () => {
-    act(() => {
-      root.render(<App />);
-    });
+  test("navigates to product detail page with sticky action bar and segmented tabs", async () => {
+    await renderApp(root);
 
     const firstTitleBtn = container.querySelector(".product-title-link");
     act(() => {
@@ -166,10 +198,8 @@ describe("AURA iOS UI & Motion System", () => {
     );
   });
 
-  test("opens bottom sheets and scales down background wrapper", () => {
-    act(() => {
-      root.render(<App />);
-    });
+  test("opens bottom sheets and scales down background wrapper", async () => {
+    await renderApp(root);
 
     const wrapper = container.querySelector(".app-shell-wrapper");
     expect(wrapper.classList.contains("is-scaled-back")).toBe(false);
@@ -193,18 +223,19 @@ describe("AURA iOS UI & Motion System", () => {
     expect(wrapper.classList.contains("is-scaled-back")).toBe(false);
   });
 
-  test("renders aura-logo.jpg in header and footer", () => {
-    act(() => {
-      root.render(<App />);
-    });
+  test("uses a transparent SVG wordmark in the footer", async () => {
+    await renderApp(root);
 
     const headerLogo = container.querySelector(".site-header .brand-logo--light");
-    const footerLogo = container.querySelector(".site-footer .brand-logo--dark");
+    const footerLogo = container.querySelector(".site-footer .brand-logo--footer");
 
     expect(headerLogo).not.toBeNull();
-    expect(headerLogo.getAttribute("src")).toContain("/assets/aura-logo.jpg");
+    expect(headerLogo.getAttribute("src")).toContain("/assets/aura-wordmark.svg");
     expect(footerLogo).not.toBeNull();
-    expect(footerLogo.getAttribute("src")).toContain("/assets/aura-logo.jpg");
+    expect(footerLogo.getAttribute("src")).toBe(headerLogo.getAttribute("src"));
+    expect(container.querySelector(".footer-quote").textContent.trim()).toBe(
+      "EVERYDAY PIECES. A LITTLE MORE FEELING.",
+    );
     expect(container.querySelector(".color-section")).toBeNull();
     expect(container.querySelector(".intro-splash")).toBeNull();
   });

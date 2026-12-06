@@ -113,8 +113,8 @@
 
 .brand-logo {
   display: block;
-  object-fit: cover;
-  object-position: center 49%;
+  object-fit: contain;
+  object-position: center;
   transition:
     transform 240ms var(--ease-apple),
     filter 240ms var(--ease-apple);
@@ -124,25 +124,12 @@
 .brand-logo--light {
   filter: invert(1);
   height: 40px;
-  mix-blend-mode: multiply;
   width: 78px;
-}
-
-.brand-logo--dark {
-  height: 44px;
-  mix-blend-mode: lighten;
-  width: 86px;
 }
 
 .wordmark-logo-link:hover .brand-logo--light,
 .wordmark-logo-link:focus-visible .brand-logo--light {
-  filter: invert(1) drop-shadow(0 0 10px rgba(155, 170, 135, 0.55));
-  transform: scale(1.05);
-}
-
-.wordmark-logo-link:hover .brand-logo--dark,
-.wordmark-logo-link:focus-visible .brand-logo--dark {
-  opacity: 0.9;
+  filter: invert(1) drop-shadow(0 0 10px rgba(0, 0, 0, 0.14));
   transform: scale(1.05);
 }
 
@@ -990,7 +977,12 @@
   margin: -4px 0 23px;
   overflow-x: auto;
   padding: 2px 0 7px;
-  scrollbar-width: thin;
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.type-filter-row::-webkit-scrollbar {
+  display: none;
 }
 
 .type-filter {
@@ -1119,6 +1111,7 @@
     transform 180ms var(--ease-apple),
     opacity 180ms var(--ease-apple);
   width: 34px;
+  margin-top: 22px;
 }
 
 .quick-view-pill {
@@ -1204,6 +1197,12 @@
 .quick-add:active,
 .size-select-trigger:active {
   transform: scale(0.97);
+}
+
+.quick-add:disabled,
+.size-select-trigger:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
 }
 
 .product-details {
@@ -1406,40 +1405,88 @@
 }
 
 .site-footer {
-  background: #242721;
-  color: #f7f6f2;
-  padding: 55px max(42px, calc((100vw - 1380px) / 2)) 0;
+  background: #111111;
+  color: #e5e5e5;
+  padding: 88px max(42px, calc((100vw - 1380px) / 2)) 0;
+  scroll-margin-top: 80px;
 }
 
 .footer-main {
-  display: flex;
-  justify-content: space-between;
-  padding-bottom: 44px;
+  padding-bottom: 38px;
 }
 
 .footer-wordmark {
   color: #fff;
-  display: inline-block;
-  font-size: 32px;
+  display: inline-flex;
+  height: 50px;
+  margin-bottom: 0;
 }
 
-.footer-brand p {
-  color: #b2b4ac;
-  font-size: 10px;
-  margin: 14px 0 19px;
+.footer-logo-link {
+  justify-content: flex-start;
+  padding: 0;
+  width: 190px;
+}
+
+.footer-quote {
+  border-top: 1px solid #2d2d2d;
+  color: #9ca3af;
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  line-height: 1.8;
+  margin: 8px 0 0;
+  max-width: 760px;
+  overflow-wrap: anywhere;
+  padding: 27px 12px 0;
+  text-wrap: balance;
+}
+
+.brand-logo--footer {
+  height: 48px;
+  mix-blend-mode: normal;
+  object-fit: contain;
+  object-position: left center;
+  opacity: 0.9;
+  transition:
+    filter 450ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 450ms cubic-bezier(0.16, 1, 0.3, 1);
+  width: 112px;
+}
+
+.footer-logo-link:hover .brand-logo--footer,
+.footer-logo-link:focus-visible .brand-logo--footer {
+  filter: drop-shadow(0 0 12px rgba(255, 255, 255, 0.22));
+  transform: translateY(-2px) scale(1.03);
+}
+
+.footer-logo-link:focus-visible,
+.social-link:focus-visible {
+  outline: 2px solid #e5e5e5;
+  outline-offset: 5px;
 }
 
 .social-link {
   align-items: center;
-  border: 1px solid #595c54;
+  border: 1px solid #3a3a3a;
   border-radius: 50%;
-  color: white;
+  color: #e5e5e5;
   display: inline-flex;
   height: 34px;
   justify-content: center;
   text-decoration: none;
-  transition: transform 160ms var(--ease-apple);
+  transition:
+    background-color 300ms var(--ease-apple),
+    border-color 300ms var(--ease-apple),
+    color 300ms var(--ease-apple),
+    transform 300ms var(--ease-apple);
   width: 34px;
+}
+
+.social-link:hover {
+  background: #e5e5e5;
+  border-color: #e5e5e5;
+  color: #111;
+  transform: translateY(-2px);
 }
 
 .social-link:active {
@@ -1447,9 +1494,9 @@
 }
 
 .footer-links {
-  display: flex;
-  gap: clamp(55px, 10vw, 150px);
-  padding-right: 5%;
+  align-content: start;
+  justify-self: end;
+  width: min(100%, 520px);
 }
 
 .footer-links > div {
@@ -1459,34 +1506,45 @@
 }
 
 .footer-links h3 {
-  font-size: 10px;
+  color: #e5e5e5;
+  font-size: 11px;
   font-weight: 600;
+  letter-spacing: 0.12em;
   margin: 0 0 5px;
+  text-transform: uppercase;
 }
 
 .footer-links a,
 .footer-links button {
   background: none;
   border: 0;
-  color: #b2b4ac !important;
+  color: #9ca3af !important;
   cursor: pointer;
-  font-size: 10px !important;
+  font-size: 12px !important;
   padding: 0;
   text-align: left;
   text-decoration: none;
+  text-underline-offset: 4px;
+  transition:
+    color 300ms var(--ease-apple),
+    transform 300ms var(--ease-apple);
 }
 
 .footer-links a:hover,
-.footer-links button:hover {
+.footer-links button:hover,
+.footer-links a:focus-visible,
+.footer-links button:focus-visible {
   color: #fff !important;
+  text-decoration: underline;
+  transform: translateX(2px);
 }
 
 .footer-bottom {
   align-items: center;
-  border-top: 1px solid #444740;
-  color: #a5a79f;
+  border-top: 1px solid #2d2d2d;
+  color: #9ca3af;
   display: flex;
-  font-size: 9px;
+  font-size: 10px;
   justify-content: space-between;
   min-height: 49px;
 }
@@ -1672,6 +1730,61 @@
   color: #898b84;
   font-size: 10px;
   margin: 9px 0 16px;
+}
+
+.coupon-entry {
+  display: grid;
+  gap: 7px;
+  margin: 0 0 14px;
+}
+
+.coupon-entry > label {
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.coupon-entry-row {
+  display: flex;
+  gap: 7px;
+}
+
+.coupon-entry-row input {
+  border: 1px solid var(--line);
+  font: inherit;
+  font-size: 11px;
+  min-width: 0;
+  padding: 9px 10px;
+  text-transform: uppercase;
+  flex: 1;
+}
+
+.coupon-entry-row button {
+  background: #111;
+  border: 0;
+  color: #fff;
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+  padding: 0 14px;
+}
+
+.coupon-entry-row button:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+
+.coupon-entry-row .coupon-remove {
+  background: transparent;
+  color: #555;
+  padding: 0 3px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.cart-summary .coupon-message {
+  color: #566548;
+  font-size: 10px;
+  margin: 0;
 }
 
 .payment-methods {
@@ -2921,7 +3034,7 @@
     min-width: 32px;
   }
 
-  .wordmark {
+  .site-header .wordmark {
     font-size: 27px;
     left: 50%;
     position: absolute;
@@ -3260,18 +3373,22 @@
   }
 
   .site-footer {
-    padding: 40px 20px 0;
+    padding: 112px 20px calc(88px + env(safe-area-inset-bottom));
   }
 
   .footer-main {
-    flex-direction: column;
-    gap: 35px;
     padding-bottom: 33px;
   }
 
   .footer-links {
-    gap: 38px;
-    padding-right: 0;
+    justify-self: stretch;
+    width: 100%;
+  }
+
+  .footer-quote {
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    padding: 22px 4px 0;
   }
 
   .footer-bottom {

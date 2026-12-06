@@ -31,19 +31,17 @@ import {
 } from "@/constants/motion";
 import {
   categories,
+  formatPrice,
   navigation,
-  products,
+  normalizeStoreProduct,
   productTypes,
 } from "@/data/products";
+import { API_BASE_URL } from "@/config/api";
 import { useFlyToCart } from "@/hooks/useFlyToCart";
 import "@/App.css";
 
-const API_BASE_URL = (
-  process.env.REACT_APP_API_URL || "http://localhost:8000"
-).replace(/\/+$/, "");
-
 const categoryFilterOptions = ["All", "Men", "Women", "Accessories", "Sale"];
-const AURA_LOGO_SRC = `${process.env.PUBLIC_URL || ""}/assets/aura-logo.jpg`;
+const AURA_LOGO_SRC = `${import.meta.env.BASE_URL}assets/aura-wordmark.svg`;
 
 function parseProductRouteId(hash) {
   const match = String(hash || "").match(/^#?\/product\/(\d+)/);
@@ -57,6 +55,9 @@ function StorefrontShell() {
   const [activeFilter, setActiveFilter] = useState("All");
   const [activeType, setActiveType] = useState("All");
   const [sortBy, setSortBy] = useState("featured");
+  const [products, setProducts] = useState([]);
+  const [catalogLoading, setCatalogLoading] = useState(true);
+  const [catalogError, setCatalogError] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -70,6 +71,11 @@ function StorefrontShell() {
   const [paymentMode, setPaymentMode] = useState("cod");
   const [isCheckingOut, setIsCheckingOut] = useState(false);
   const [paymentReturnMessage, setPaymentReturnMessage] = useState("");
+  const [couponInput, setCouponInput] = useState("");
+  const [appliedCoupon, setAppliedCoupon] = useState("");
+  const [checkoutQuote, setCheckoutQuote] = useState(null);
+  const [quoteMessage, setQuoteMessage] = useState("");
+  const [isQuoting, setIsQuoting] = useState(false);
 
   const [sizeSheetProduct, setSizeSheetProduct] = useState(null);
   const [quickViewProduct, setQuickViewProduct] = useState(null);
@@ -86,6 +92,38 @@ function StorefrontShell() {
 
   const activeProductId = parseProductRouteId(routeHash);
   const isProductPage = Boolean(activeProductId);
+
+  const loadCatalog = useCallback(async () => {
+    setCatalogLoading(true);
+    setCatalogError("");
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/products?limit=100`);
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.detail || "Could not load products.");
+      }
+      if (!Array.isArray(result.items)) {
+        throw new Error("The product service returned an invalid catalog.");
+      }
+      const catalog = result.items.map(normalizeStoreProduct);
+      setProducts(catalog);
+    } catch (error) {
+      const endpoint = API_BASE_URL || `${window.location.origin}/api`;
+      setCatalogError(
+        error instanceof TypeError
+          ? `Cannot reach the AURA API at ${endpoint}. Verify the backend is running and VITE_API_URL is configured.`
+          : error instanceof Error
+            ? error.message
+            : "The live product catalog is unavailable.",
+      );
+    } finally {
+      setCatalogLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadCatalog();
+  }, [loadCatalog]);
 
   const showToast = useCallback((message, actionLabel = null, onAction = null) => {
     if (toastTimerRef.current) {
@@ -150,15 +188,72 @@ function StorefrontShell() {
       return [...list].sort((a, b) => b.price - a.price);
     }
     return list;
-  }, [activeFilter, activeType, searchTerm, sortBy]);
+  }, [activeFilter, activeType, products, searchTerm, sortBy]);
 
   const cartCount = cart.reduce((total, item) => total + item.quantity, 0);
   const cartTotal = cart.reduce(
     (total, item) => total + item.price * item.quantity,
     0,
   );
-  const cartShipping = cartTotal >= 2000 ? 0 : 79;
-  const checkoutTotal = cartTotal + cartShipping;
+  const cartShipping =
+    checkoutQuote?.shipping ?? (cartTotal >= 2000 ? 0 : 79);
+  const checkoutTotal =
+    checkoutQuote?.total ?? cartTotal + cartShipping;
+
+  useEffect(() => {
+    if (!cart.length) {
+      setCheckoutQuote(null);
+      setQuoteMessage("");
+      setIsQuoting(false);
+      return undefined;
+    }
+
+    let active = true;
+    setCheckoutQuote(null);
+    setQuoteMessage("");
+    setIsQuoting(true);
+    fetch(`${API_BASE_URL}/api/checkout/quote`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        items: cart.map((item) => ({
+          product_id: Number(item.id),
+          size: item.size || "M",
+          qty: item.quantity,
+        })),
+        coupon: appliedCoupon || null,
+      }),
+    })
+      .then(async (response) => {
+        const result = await response.json();
+        if (!response.ok) {
+          throw new Error(result.detail || "Could not verify price and stock.");
+        }
+        return result;
+      })
+      .then((result) => {
+        if (!active) return;
+        setCheckoutQuote(result);
+        setQuoteMessage(
+          appliedCoupon ? `Coupon ${appliedCoupon} applied.` : "",
+        );
+      })
+      .catch((error) => {
+        if (!active) return;
+        setQuoteMessage(
+          error instanceof Error
+            ? error.message
+            : "Could not verify price and stock.",
+        );
+      })
+      .finally(() => {
+        if (active) setIsQuoting(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [cart, appliedCoupon]);
 
   useEffect(() => {
     const url = new URL(window.location.href);
@@ -264,8 +359,21 @@ function StorefrontShell() {
     const productImage = event?.currentTarget
       ?.closest(".product-image-wrap")
       ?.querySelector(".product-image");
+    const availableSize =
+      product.stockBySize &&
+      product.stockBySize[product.defaultSize] > 0
+        ? product.defaultSize
+        : product.sizes?.find((size) => product.stockBySize?.[size] > 0);
 
-    triggerAddWithFlyAndToast(product, product.defaultSize || "M", productImage);
+    if (product.totalStock !== undefined && !availableSize) {
+      showToast("This piece is currently sold out");
+      return;
+    }
+    triggerAddWithFlyAndToast(
+      product,
+      availableSize || product.defaultSize || "M",
+      productImage,
+    );
   };
 
   const toggleFavorite = (productId) => {
@@ -322,11 +430,13 @@ function StorefrontShell() {
         body: JSON.stringify({
           items: cart.map((item) => ({
             product_id: item.id,
+            size: item.size || "M",
             qty: item.quantity,
           })),
           address,
           email: formData.get("email"),
           payment_method: paymentMode,
+          coupon: appliedCoupon || null,
         }),
       });
       const result = await response.json();
@@ -338,7 +448,7 @@ function StorefrontShell() {
         setCart([]);
         setCartOpen(false);
         setPaymentReturnMessage(
-          `Order ${result.order_no} placed. Payment is due on delivery.`,
+          `Order ${result.order_no} placed. Payment is due on delivery. Total: ${formatPrice(result.total)}.`,
         );
         showToast(`Order ${result.order_no} placed`);
         return;
@@ -541,6 +651,7 @@ function StorefrontShell() {
           {isProductPage ? (
             <ProductDetailPage
               productId={activeProductId}
+              products={products}
               favorites={favorites}
               onToggleFavorite={toggleFavorite}
               onAddToBagWithSource={triggerAddWithFlyAndToast}
@@ -736,7 +847,18 @@ function StorefrontShell() {
                   ))}
                 </div>
 
-                {filteredProducts.length > 0 ? (
+                {catalogLoading ? (
+                  <div className="empty-search" role="status">
+                    Loading the latest pieces…
+                  </div>
+                ) : catalogError ? (
+                  <div className="empty-search" role="alert">
+                    <p>Live product catalog unavailable: {catalogError}</p>
+                    <button className="text-link" type="button" onClick={loadCatalog}>
+                      Try again <ArrowRight size={15} />
+                    </button>
+                  </div>
+                ) : filteredProducts.length > 0 ? (
                   <div className="product-grid">
                     {filteredProducts.map((product, index) => (
                       <ProductCard
@@ -856,25 +978,34 @@ function StorefrontShell() {
           )}
         </main>
 
-        <footer className="site-footer" id="about">
-          <div className="footer-main">
-            <div className="footer-brand">
-              <a
-                className="wordmark footer-wordmark wordmark-logo-link"
+        <footer
+          className="site-footer bg-[#111111] text-[#e5e5e5]"
+          id="about"
+        >
+          <div className="footer-main grid grid-cols-1 gap-10 md:grid-cols-2 md:gap-16">
+            <div className="footer-brand flex flex-col items-start">
+              <motion.a
+                className="wordmark footer-wordmark wordmark-logo-link footer-logo-link"
                 href="#/"
                 aria-label="AURA Fashion home"
                 onClick={(event) => {
                   event.preventDefault();
                   navigateHome();
                 }}
+                initial={prefersReduced ? false : { opacity: 0, y: 14 }}
+                whileInView={{ opacity: 0.9, y: 0 }}
+                viewport={{ once: true, amount: 0.5 }}
+                transition={{
+                  duration: prefersReduced ? 0 : 0.8,
+                  ease: [0.16, 1, 0.3, 1],
+                }}
               >
                 <img
-                  className="brand-logo brand-logo--dark"
+                  className="brand-logo brand-logo--footer"
                   src={AURA_LOGO_SRC}
                   alt="AURA"
                 />
-              </a>
-              <p>Everyday pieces. A little more feeling.</p>
+              </motion.a>
               <a
                 className="social-link"
                 href="https://www.instagram.com/"
@@ -885,7 +1016,7 @@ function StorefrontShell() {
                 <Instagram size={18} />
               </a>
             </div>
-            <div className="footer-links">
+            <div className="footer-links grid grid-cols-1 gap-x-12 gap-y-10 sm:grid-cols-2">
               <div>
                 <h3>Explore</h3>
                 <button type="button" onClick={() => showProducts("All")}>
@@ -909,6 +1040,18 @@ function StorefrontShell() {
                 <a href="#about">Privacy policy</a>
               </div>
             </div>
+            <motion.p
+              className="footer-quote text-center md:col-span-2"
+              initial={prefersReduced ? false : { opacity: 0, y: 14 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, amount: 0.6 }}
+              transition={{
+                duration: prefersReduced ? 0 : 0.8,
+                ease: [0.16, 1, 0.3, 1],
+              }}
+            >
+              EVERYDAY PIECES. A LITTLE MORE FEELING.
+            </motion.p>
           </div>
           <div className="footer-bottom">
             <span>© 2026 AURA Fashion. Made for everyday.</span>
@@ -951,7 +1094,22 @@ function StorefrontShell() {
         cartCount={cartCount}
         cartTotal={cartTotal}
         cartShipping={cartShipping}
+        discount={checkoutQuote?.discount || 0}
         checkoutTotal={checkoutTotal}
+        couponInput={couponInput}
+        appliedCoupon={appliedCoupon}
+        onCouponChange={setCouponInput}
+        onApplyCoupon={() => {
+          setAppliedCoupon(couponInput.trim().toUpperCase());
+          setCheckoutQuote(null);
+        }}
+        onClearCoupon={() => {
+          setAppliedCoupon("");
+          setCouponInput("");
+          setCheckoutQuote(null);
+        }}
+        couponMessage={quoteMessage}
+        isQuoting={isQuoting}
         paymentMode={paymentMode}
         onChangePaymentMode={(mode) => {
           setPaymentMode(mode);
@@ -1012,6 +1170,7 @@ function StorefrontShell() {
       <ProfileSheet
         open={profileSheetOpen}
         onOpenChange={setProfileSheetOpen}
+        products={products}
         favorites={favorites}
         subscribed={subscribed}
         cartCount={cartCount}
